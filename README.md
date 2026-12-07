@@ -32,8 +32,8 @@ FutureTools.io ──► Stage 1: scraper.py (Extract + Deduplicate)
 
 ## Setup & Usage
 ```bash
-git clone https://github.com/akshat-automation/b2b-asset-engine.git
-cd b2b-asset-engine
+git clone https://github.com/akshat-automation/b2b_asset_engine.git
+cd b2b_asset_engine
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
