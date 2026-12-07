@@ -19,7 +19,7 @@ AIRTABLE_HEADERS = {
 
 GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
 
-# 1. Airtable se wahi records pull karo jahan Primary Use-Case khali hai
+# 1. Fetch non-rejected records missing Primary Use-Case
 response = requests.get(AIRTABLE_URL, headers=AIRTABLE_HEADERS)
 records = response.json().get("records", [])
 
@@ -39,18 +39,18 @@ for r in records:
 
 print(f"Total records needing AI enrichment: {len(to_enrich)}\n")
 
-# 2. Pehle sirf 1 record par test karo (baad mein [:1] hata dena)
+# 2. Process each pending record with Gemini API
 for item in to_enrich:
     print("Processing:", item["name"])
 
     prompt = f"""
-    Analyze this B2B Real Estate / Construction AI tool and return ONLY a JSON object with 2 keys:
-    1. "primary_use_case": Who uses it and for what (max 8-12 words, e.g., "Real estate agents automating virtual property staging").
-    2. "automation_level": Choose strictly ONE from ["Fully Automated", "No-Code", "Semi-Automated"].
+Analyze this B2B Real Estate / Construction AI tool and return ONLY a JSON object with 2 keys:
+1. "primary_use_case": Who uses it and for what (max 8-12 words, e.g., "Real estate agents automating virtual property staging").
+2. "automation_level": Choose strictly ONE from ["Fully Automated", "No-Code", "Semi-Automated"].
 
-    Tool Name: {item['name']}
-    Description: {item['desc']}
-    """
+Tool Name: {item['name']}
+Description: {item['desc']}
+"""
 
     gemini_payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -58,7 +58,7 @@ for item in to_enrich:
     }
 
     try:
-        # 3. Gemini API ko call karo
+        # 3. Call Gemini API for structured JSON categorization
         ai_res = requests.post(GEMINI_URL, json=gemini_payload, timeout=30)
         ai_text = ai_res.json()["candidates"][0]["content"]["parts"][0]["text"]
         ai_data = json.loads(ai_text)
@@ -66,10 +66,10 @@ for item in to_enrich:
         use_case = ai_data.get("primary_use_case", "")
         auto_level = ai_data.get("automation_level", "")
 
-        print("  -> Use-Case:", use_case)
-        print("  -> Automation Level:", auto_level)
+        print(" -> Use-Case:", use_case)
+        print(" -> Automation Level:", auto_level)
 
-        # 4. Airtable mein PATCH karo
+        # 4. Update Airtable record with AI-generated fields
         patch_url = f"{AIRTABLE_URL}/{item['id']}"
         patch_payload = {
             "fields": {
@@ -80,10 +80,10 @@ for item in to_enrich:
         }
 
         patch_res = requests.patch(patch_url, headers=AIRTABLE_HEADERS, json=patch_payload)
-        print("  -> Airtable Status:", patch_res.status_code)
+        print(" -> Airtable Status:", patch_res.status_code)
 
-        # Free tier rate-limit se bachne ke liye 4 second ka gap
+        # Pause 4 seconds to respect free-tier rate limits
         time.sleep(4)
 
     except Exception as e:
-        print(f"  -> Error on {item['name']}: {e}")
+        print(f" -> Error on {item['name']}: {e}")

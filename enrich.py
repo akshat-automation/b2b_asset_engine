@@ -1,8 +1,8 @@
-import os 
+import os
+import time
 import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
-import time 
 
 load_dotenv()
 
@@ -17,11 +17,11 @@ HEADERS = {
 }
 WEB_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-# 1. Airtable se records pull karo
+# 1. Fetch existing records from Airtable
 response = requests.get(URL, headers=HEADERS)
 records = response.json().get("records", [])
 
-# 2. Sirf wahi records chhanto jinka URL abhi bhi futuretools.io hai
+# 2. Filter non-rejected records that still have FutureTools redirect URLs
 to_enrich = []
 for r in records:
     fields = r.get("fields", {})
@@ -32,15 +32,14 @@ for r in records:
             "ft_url": fields.get("Direct URL")
         })
 
-# 3. Sirf PEHLA tool uthao test ke liye
-# 3. Saare bache hue tools par loop chalao
+# 3. Iterate through pending records to resolve URLs and extract metadata
 for sample in to_enrich:
     print("\nProcessing:", sample["name"])
     try:
         page = requests.get(sample["ft_url"], headers=WEB_HEADERS, timeout=10)
         soup = BeautifulSoup(page.text, "html.parser")
 
-        # 4. Asli URL
+        # 4. Resolve redirect link to the direct product URL
         real_url = ""
         for a in soup.find_all("a", href=True):
             if a["href"].startswith("/go/"):
@@ -49,7 +48,7 @@ for sample in to_enrich:
                 real_url = redirect_res.url.split("?")[0]
                 break
 
-        # 5. Hook aur Description
+        # 5. Extract one-line hook and detailed description
         clean_paras = []
         for p in soup.find_all("p"):
             text = p.text.strip()
@@ -62,7 +61,7 @@ for sample in to_enrich:
         hook = clean_paras[0] if len(clean_paras) > 0 else ""
         description = clean_paras[1] if len(clean_paras) > 1 else ""
 
-        # 6. Pricing
+        # 6. Extract pricing model
         pricing = ""
         pricing_options = ["Free", "Freemium", "Paid", "Free Trial", "Open Source"]
         for tag in soup.find_all(["div", "p", "a", "span"]):
@@ -71,7 +70,7 @@ for sample in to_enrich:
                 pricing = text
                 break
 
-        # 7. Airtable PATCH
+        # 7. Update Airtable record via PATCH
         update_data = {}
         if real_url:
             update_data["Direct URL"] = real_url

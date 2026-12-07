@@ -16,7 +16,7 @@ HEADERS = {
     "Content-Type": "application/json"
 }
 
-# 1. Existing tool names pull karo (lowercase mein)
+# 1. Fetch existing tool names from Airtable (normalized to lowercase)
 response = requests.get(URL, headers=HEADERS)
 records = response.json().get("records", [])
 
@@ -26,7 +26,7 @@ for r in records:
     if name:
         existing_names.add(name.strip().lower())
 
-# 2. FutureTools scrape karo
+# 2. Scrape Real Estate AI tools from FutureTools
 url = "https://www.futuretools.io/?search=real+estate"
 headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -40,9 +40,8 @@ scraped_tools = []
 
 for link in soup.find_all("a", href=True):
     if "/tools/" in link["href"]:
-        name = link.text.replace("View ", "").strip()
+        name = link.text.replace("View", "").strip()
         full_url = "https://www.futuretools.io" + link["href"]
-
         tool_dict = {
             "Asset Name": name,
             "Direct URL": full_url,
@@ -51,7 +50,7 @@ for link in soup.find_all("a", href=True):
         }
         scraped_tools.append(tool_dict)
 
-# 3. Duplicate check karke upload karo
+# 3. Deduplicate and upload new records to Airtable
 for tool in scraped_tools:
     clean_name = tool["Asset Name"].strip().lower()
     if clean_name in existing_names:
@@ -61,6 +60,6 @@ for tool in scraped_tools:
     payload = {"fields": tool, "typecast": True}
     post_response = requests.post(URL, headers=HEADERS, json=payload)
     print("Uploaded:", tool["Asset Name"], post_response.status_code)
+
     existing_names.add(clean_name)
     time.sleep(0.25)
-    
