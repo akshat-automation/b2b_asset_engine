@@ -1,46 +1,64 @@
-# B2B Real Estate & Construction AI Directory — 3-Stage ETL & LLM Pipeline
+# B2B Asset Engine
 
-An automated, zero-cost data pipeline that scrapes, cleans, and enriches B2B Real Estate and Construction AI tools into a live, searchable directory.
+A modular Python ETL pipeline powering a curated directory of AI tools for Real Estate, Construction, and Architecture teams.
 
-🔗 **Live Directory:** [View Live App](https://buildtech-tools.softr.app/)
+Version 1 started as three flat scripts reading and writing directly to Airtable. That broke down quickly—timeouts lost progress, re-runs created duplicates, and searching "architecture" dumped software/cloud tools into a building-architecture directory.
 
-## Architecture
+Version 2 replaces that with a 7-file architecture and a local SQLite database sitting in the middle as a stateful control plane.
+
+## How It Works
 
 ```text
-FutureTools.io ──► Stage 1: scraper.py (Extract + Deduplicate)
-                        │
-                        ▼
-                   Airtable DB ◄── Stage 2: enrich.py (URL Redirect Resolution & Metadata)
-                        │
-                        ▼
-                   Gemini API  ──► Stage 3: ai_enrich.py (Structured JSON Categorization)
-                        │
-                        ▼
-                   Softr App (Live Frontend)
+FutureTools Search
+       │
+       ▼  (src/scraper.py)
+  [ SCRAPED ]      ──▶ SQLite DB (WAL mode, URL & normalized name deduplication)
+       │
+       ▼  (src/enrich_web.py)
+[ WEB_ENRICHED ]   ──▶ Headless HTTP redirect resolution (SSL fallback) + metadata extraction
+       │
+       ▼  (src/enrich_ai.py)
+ [ AI_ENRICHED ]   ──▶ Gemini structured JSON + semantic relevance gatekeeper (IRRELEVANT filter)
+       │
+       ▼  (src/sync_airtable.py)
+   [ SYNCED ]      ──▶ 10-record batch sync to Airtable CMS ──▶ Softr Live Directory
 ```
 
-## Pipeline Stages
-1. **`scraper.py` (Extraction & Deduplication):** Scrapes tool listings using `BeautifulSoup`, checks existing Airtable records via `Asset Name` to prevent duplicates, and pushes new entries.
-2. **`enrich.py` (URL Cleaning & Metadata):** Resolves redirect/affiliate links to direct product URLs and populates pricing and descriptions.
-3. **`ai_enrich.py` (LLM Enrichment):** Filters unenriched, non-rejected records and calls the Google Gemini API (`gemini-3.5-flash-lite`) with strict JSON schema output (`responseMimeType: application/json`) to generate `Primary Use-Case` and `Automation Level` (`Fully Automated`, `No-Code`, `Semi-Automated`), with built-in rate-limit handling.
+## Key Features
+- **Stateful Pipeline (SQLite):** Decoupled stages with row-level state tracking (`SCRAPED` -> `WEB_ENRICHED` -> `AI_ENRICHED` -> `SYNCED` / `IRRELEVANT`) and retry counters so a single timeout doesn't crash the run.
+- **Semantic Gatekeeper:** Filters out keyword-collision false positives (e.g., software/cloud architecture tools when querying building architecture) before syncing to Airtable.
+- **Resilient API Layer:** Exponential backoff for LLM `429`/`503` errors, SSL fallback for broken target certs, paginated Airtable imports, and 10-record batch uploads.
+- **Observability:** Structured console and rotating file logs (`logs/pipeline.log`).
 
-## Tech Stack
-- **Language:** Python 3
-- **Libraries:** `requests`, `BeautifulSoup4`, `python-dotenv`
-- **LLM:** Google Gemini API (`gemini-3.5-flash-lite`)
-- **Database & Frontend:** Airtable REST API + Softr
+## Project Structure
 
-## Setup & Usage
+```text
+b2b_asset_engine/
+├── run_pipeline.py          # CLI entry point (--query, --category, --step, --bootstrap)
+├── src/
+│   ├── db.py                # SQLite schema, WAL mode, state transitions & retry tracking
+│   ├── logger.py            # Console + rotating file logger
+│   ├── scraper.py           # Discovery & multi-anchor deduplication
+│   ├── enrich_web.py        # Redirect resolver, UTM stripper & metadata parser
+│   ├── enrich_ai.py         # Gemini JSON parsing, retry logic & relevance check
+│   └── sync_airtable.py     # Paginated bootstrap & 10-row batch Airtable sync
+├── .env.example
+└── requirements.txt
+```
+
+## Usage
+
 ```bash
-git clone https://github.com/akshat-automation/b2b_asset_engine.git
-cd b2b_asset_engine
-python -m venv venv
-venv\Scripts\activate
 pip install -r requirements.txt
+
+# Run the full pipeline for a search query
+python run_pipeline.py --query "architecture" --category "Architecture & Design"
+
+# Run just one stage (useful for debugging)
+python run_pipeline.py --step ai
 ```
-Copy `.env.example` to `.env`, add your API keys, and run the pipeline sequentially:
-```bash
-python scraper.py
-python enrich.py
-python ai_enrich.py
-```
+
+## Roadmap
+- Add `starting_price` and `integrations` (e.g., Procore, Revit, AutoCAD) columns for buyer-decision filtering.
+- Move deduplication from a Python loop check to a SQLite `UNIQUE` index on a `normalized_name` column.
+- Schedule weekly automated runs via GitHub Actions.
